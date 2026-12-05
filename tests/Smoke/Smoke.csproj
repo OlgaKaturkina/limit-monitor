@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/LimitMonitor/AntigravityLimits.cs" Link="AntigravityLimits.cs" />
+    <Compile Include="../../src/LimitMonitor/CliProcess.cs" Link="CliProcess.cs" />
+    <Compile Include="../../src/LimitMonitor/CodexLimits.cs" Link="CodexLimits.cs" />
+    <Compile Include="../../src/LimitMonitor/Egress.cs" Link="Egress.cs" />
+    <Compile Include="../../src/LimitMonitor/ProbeResult.cs" Link="ProbeResult.cs" />
+  </ItemGroup>
+</Project>

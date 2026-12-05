@@ -1,0 +1,4 @@
+bin/
+obj/
+.build-dotnet/
+.build-packages/
