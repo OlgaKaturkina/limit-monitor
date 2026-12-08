@@ -67,6 +67,12 @@ Check(AntigravityLimits.FailureMessage("Please verify your Google account").Star
 Check(AntigravityLimits.Parse("""{"status":"SUCCESS","command":{"data":{"groups":[]}}}""").Value is null &&
     AntigravityLimits.Parse("not JSON").Value is null, "empty or invalid Antigravity response does not assign a quota");
 
+Check(Egress.LimitsPauseReason("RU", "SG") == Egress.RussianIpPause, "pause for Russian ChatGPT route");
+Check(Egress.LimitsPauseReason("SG", "RU") == Egress.RussianIpPause, "pause for Russian Antigravity route");
+Check(Egress.LimitsPauseReason(null, "RU") == Egress.RussianIpPause, "prefer the confirmed country over the failed probe");
+Check(Egress.LimitsPauseReason("SG", null) == Egress.UnknownIpPause, "pause when the route cannot be verified");
+Check(Egress.LimitsPauseReason("SG", "DE") is null, "resume when both routes are outside Russia");
+
 Check(Egress.ParseCountry("ip=192.0.2.1\r\ncolo=FRA\r\nloc=DE\r\n") == "DE", "country versus data center");
 foreach (var body in new[] { "colo=FRA", "loc=T1", "loc=XX", "loc=DE\nloc=JP", "loc= DE" })
     Check(Egress.ParseCountry(body) is null, "invalid or ambiguous country");

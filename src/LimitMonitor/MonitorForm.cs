@@ -291,14 +291,15 @@ internal sealed class MonitorForm : Form
         var card = routeCards[index];
         var country = enabled ? last?.Value : null;
         var countryText = country is null ? "—" : $"{country.DisplayName} ({country.Code})";
-        var countryColor = country is not null && error is null ? theme.StatusGood : theme.TextTertiary;
+        var routeStatusColor = country?.Code == "RU" ? theme.StatusWarning : theme.StatusGood;
+        var countryColor = country is not null && error is null ? routeStatusColor : theme.TextTertiary;
 
         var dotColor = !enabled
             ? theme.TextTertiary
             : error is not null
                 ? theme.StatusWarning
                 : country is not null
-                    ? theme.StatusGood
+                    ? routeStatusColor
                     : theme.TextTertiary;
 
         var status = checking ? "Проверяем…" : error;
@@ -314,7 +315,7 @@ internal sealed class MonitorForm : Form
 
         var detailText = enabled
             ? (status is not null && method is not null ? $"{method}\n{status}" : status ?? method ?? "Ожидаем проверку")
-            : "Сетевые проверки отключены";
+            : "Страна выхода скрыта";
 
         var changed = false;
         if (!string.Equals(card.Country.Text, countryText, StringComparison.Ordinal))

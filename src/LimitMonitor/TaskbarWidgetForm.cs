@@ -129,7 +129,8 @@ internal sealed class TaskbarWidgetForm : Form
         Reading<ExitCountry>? antigravity,
         string? antigravityError,
         bool checkingRoutes,
-        bool routesEnabled)
+        bool routesEnabled,
+        string? limitsPause)
     {
         var now = DateTimeOffset.UtcNow;
 
@@ -137,7 +138,9 @@ internal sealed class TaskbarWidgetForm : Form
         var agyMin = GetMinActiveRemaining(agyLimits?.Value.Select(w => (w.Remaining, w.ResetsAt)), now);
 
         string newLine1;
-        if (codexMin is { } c && agyMin is { } a)
+        if (limitsPause is not null)
+            newLine1 = "Лимиты на паузе";
+        else if (codexMin is { } c && agyMin is { } a)
             newLine1 = $"CDX {c}% · AGY {a}%";
         else if (codexMin is { } cOnly)
             newLine1 = $"Codex {cOnly}%";
@@ -166,9 +169,14 @@ internal sealed class TaskbarWidgetForm : Form
 
         string newLine2;
         var newRouteWarn = false;
-        if (!routesEnabled)
+        if (limitsPause == Egress.RussianIpPause)
         {
-            newLine2 = "Сеть откл.";
+            newLine2 = "IP RU";
+            newRouteWarn = true;
+        }
+        else if (!routesEnabled)
+        {
+            newLine2 = "Страна скрыта";
         }
         else
         {
@@ -214,9 +222,9 @@ internal sealed class TaskbarWidgetForm : Form
         gaugeColor = newGaugeColor;
         routeWarning = newRouteWarn;
 
-        var tip = $"Codex: {(codexMin is { } cv ? $"{cv}%" : codexError ?? "нет данных")}\n" +
+        var tip = limitsPause ?? ($"Codex: {(codexMin is { } cv ? $"{cv}%" : codexError ?? "нет данных")}\n" +
                   $"Antigravity: {(agyMin is { } av ? $"{av}%" : agyError ?? "нет данных")}\n" +
-                  $"Выход: {newLine2}";
+                  $"Выход: {newLine2}");
         if (!string.Equals(hints.GetToolTip(this), tip, StringComparison.Ordinal))
             hints.SetToolTip(this, tip);
 

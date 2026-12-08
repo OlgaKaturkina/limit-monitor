@@ -11,11 +11,12 @@ internal sealed class MonitorContext : ApplicationContext
     private readonly NotifyIcon tray = new();
     private readonly ContextMenuStrip menu = new();
     private readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 5 * 60_000 };
+    private readonly System.Windows.Forms.Timer routeTimer = new() { Interval = 30_000 };
     private readonly System.Windows.Forms.Timer displayTimer = new() { Interval = 5_000 };
     private readonly CancellationTokenSource lifetime = new();
     private readonly Icon icon;
     private readonly FluentFonts menuFonts = new();
-    private CancellationTokenSource? routeCheck;
+    private string? limitsPause = Egress.UnknownIpPause;
     private Reading<IReadOnlyList<LimitWindow>>? lastLimits;
     private Reading<IReadOnlyList<AntigravityWindow>>? lastAntigravityLimits;
     private Reading<ExitCountry>? lastChatGpt;
@@ -42,22 +43,13 @@ internal sealed class MonitorContext : ApplicationContext
         form.Icon = icon;
         menu.Items.Add("Открыть", null, (_, _) => OpenPanel());
         menu.Items.Add("Обновить", null, async (_, _) => await RefreshAsync());
-        var checkRoutes = new ToolStripMenuItem("Проверять страну выхода") { CheckOnClick = true, Checked = true };
-        checkRoutes.CheckedChanged += async (_, _) =>
+        var showRoutes = new ToolStripMenuItem("Показывать страну выхода") { CheckOnClick = true, Checked = true };
+        showRoutes.CheckedChanged += (_, _) =>
         {
-            routesEnabled = checkRoutes.Checked;
-            if (routesEnabled)
-            {
-                await RefreshAsync();
-                return;
-            }
-
-            routeCheck?.Cancel();
-            lastChatGpt = lastAntigravity = null;
-            chatGptError = antigravityError = null;
+            routesEnabled = showRoutes.Checked;
             Render();
         };
-        menu.Items.Add(checkRoutes);
+        menu.Items.Add(showRoutes);
         menu.Items.Add(new ToolStripSeparator());
         var showWidget = new ToolStripMenuItem("Виджет на панели задач") { CheckOnClick = true, Checked = true };
         var dockLeft = new ToolStripMenuItem("Виджет слева (у погоды)") { CheckOnClick = true, Checked = false };
@@ -93,6 +85,7 @@ internal sealed class MonitorContext : ApplicationContext
         taskbarWidget.PanelToggleRequested += (_, _) => TogglePanelFromWidget();
         taskbarWidget.ContextMenuRequested += (_, pt) => menu.Show(pt);
         refreshTimer.Tick += async (_, _) => await RefreshAsync();
+        routeTimer.Tick += async (_, _) => await RefreshAsync(updateLimits: false);
         displayTimer.Tick += (_, _) => Render();
         Application.Idle += Start;
     }
@@ -105,6 +98,7 @@ internal sealed class MonitorContext : ApplicationContext
             OpenPanel();
 
         refreshTimer.Start();
+        routeTimer.Start();
         displayTimer.Start();
         await RefreshAsync();
     }
@@ -121,43 +115,59 @@ internal sealed class MonitorContext : ApplicationContext
         form.Toggle(taskbarWidget.GetAnchorPoint());
     }
 
-    private async Task RefreshAsync()
+    private async Task RefreshAsync(bool updateLimits = true)
     {
         if (lifetime.IsCancellationRequested)
             return;
 
         if (refreshing)
         {
-            refreshPending = true;
+            refreshPending |= updateLimits;
             return;
         }
 
         refreshing = true;
-        do
+        try
         {
-            refreshPending = false;
-            refreshingLimits = refreshingAntigravityLimits = true;
-            refreshingChatGpt = refreshingAntigravity = routesEnabled;
-            using var routeCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-            routeCheck = routeCancellation;
-            Render();
+            do
+            {
+                refreshPending = false;
+                refreshingChatGpt = refreshingAntigravity = true;
+                Render();
 
-            var limits = UpdateLimitsAsync(lifetime.Token);
-            var antigravityLimits = UpdateAntigravityLimitsAsync(lifetime.Token);
-            var routes = routesEnabled
-                ? Task.WhenAll(UpdateRouteAsync(chatGpt: true, routeCancellation.Token),
-                    UpdateRouteAsync(chatGpt: false, routeCancellation.Token))
-                : Task.CompletedTask;
+                await Task.WhenAll(UpdateRouteAsync(chatGpt: true, lifetime.Token),
+                    UpdateRouteAsync(chatGpt: false, lifetime.Token));
+                if (lifetime.IsCancellationRequested)
+                    return;
 
-            try { await Task.WhenAll(limits, antigravityLimits, routes); }
-            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-            finally { routeCheck = null; }
+                var wasPaused = limitsPause is not null;
+                limitsPause = Egress.LimitsPauseReason(
+                    chatGptError is null ? lastChatGpt?.Value.Code : null,
+                    antigravityError is null ? lastAntigravity?.Value.Code : null);
+
+                if (limitsPause is not null)
+                {
+                    lastLimits = null;
+                    lastAntigravityLimits = null;
+                }
+                else if (updateLimits || wasPaused)
+                {
+                    refreshingLimits = refreshingAntigravityLimits = true;
+                    Render();
+                    await Task.WhenAll(UpdateLimitsAsync(lifetime.Token), UpdateAntigravityLimitsAsync(lifetime.Token));
+                }
+
+                updateLimits = true;
+            }
+            while (refreshPending && !lifetime.IsCancellationRequested);
         }
-        while (refreshPending && !lifetime.IsCancellationRequested);
-
-        refreshing = false;
-        if (!lifetime.IsCancellationRequested)
-            Render();
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally
+        {
+            refreshing = false;
+            if (!lifetime.IsCancellationRequested)
+                Render();
+        }
     }
 
     private async Task UpdateLimitsAsync(CancellationToken token)
@@ -234,8 +244,8 @@ internal sealed class MonitorContext : ApplicationContext
     private void Render()
     {
         form.SetRefreshing(refreshing);
-        form.SetLimits(lastLimits, limitsError, refreshingLimits);
-        form.SetAntigravityLimits(lastAntigravityLimits, antigravityLimitsError, refreshingAntigravityLimits);
+        form.SetLimits(lastLimits, limitsPause ?? limitsError, refreshingLimits);
+        form.SetAntigravityLimits(lastAntigravityLimits, limitsPause ?? antigravityLimitsError, refreshingAntigravityLimits);
         form.SetRoute(0, lastChatGpt, chatGptError, refreshingChatGpt, routesEnabled);
         form.SetRoute(1, lastAntigravity, antigravityError, refreshingAntigravity, routesEnabled);
         taskbarWidget.UpdateState(
@@ -250,14 +260,16 @@ internal sealed class MonitorContext : ApplicationContext
             lastAntigravity,
             antigravityError,
             refreshingChatGpt || refreshingAntigravity,
-            routesEnabled);
+            routesEnabled,
+            limitsPause);
 
         var now = DateTimeOffset.UtcNow;
         var percentages = lastLimits?.Value.Where(window => window.ResetsAt is null || window.ResetsAt > now)
             .Select(window => $"{MonitorForm.FormatDuration(window.DurationMinutes, 0)}: {window.Remaining}%")
             .ToArray() ?? [];
         var tooltip = limitsError is null ? "Codex " + string.Join(" · ", percentages) : "Codex: данные требуют обновления";
-        tray.Text = percentages.Length == 0 ? AppName : tooltip[..Math.Min(tooltip.Length, 63)];
+        var trayText = limitsPause ?? (percentages.Length == 0 ? AppName : tooltip);
+        tray.Text = trayText[..Math.Min(trayText.Length, 63)];
     }
 
     protected override void ExitThreadCore()
@@ -279,6 +291,7 @@ internal sealed class MonitorContext : ApplicationContext
             Application.Idle -= Start;
             lifetime.Cancel();
             refreshTimer.Dispose();
+            routeTimer.Dispose();
             displayTimer.Dispose();
             tray.Dispose();
             menu.Dispose();

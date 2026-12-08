@@ -23,6 +23,17 @@ internal static class Egress
     private static readonly Uri Antigravity = new("https://antigravity.google/");
     private static readonly Uri ControlTrace = new("https://www.cloudflare.com/cdn-cgi/trace");
 
+    internal const string RussianIpPause = "IP RU. Обновление лимитов приостановлено.";
+    internal const string UnknownIpPause = "Страна IP не определена. Обновление лимитов приостановлено.";
+
+    internal static string? LimitsPauseReason(string? chatGptCountry, string? antigravityCountry)
+    {
+        if (chatGptCountry == "RU" || antigravityCountry == "RU")
+            return RussianIpPause;
+
+        return chatGptCountry is null || antigravityCountry is null ? UnknownIpPause : null;
+    }
+
     public static Task<ProbeResult<ExitCountry>> ReadChatGptAsync(CancellationToken token) =>
         ReadAsync(ChatGptTrace, RouteMethod.ChatGpt, HttpClient.DefaultProxy, token);
 
